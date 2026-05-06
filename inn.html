@@ -1,0 +1,1661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Security Alert System</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+<!-- NO Jinja2 tags anywhere in this file - works with Live Server AND Flask -->
+
+<style>
+:root{
+  --bg:#0a0c10; --surface:#0f1117; --surface2:#141720;
+  --border:rgba(255,255,255,.07); --border-hi:rgba(255,255,255,.14);
+  --text:#e8eaf0; --muted:#6b7280;
+  --accent:#00e5ff; --accent-dim:rgba(0,229,255,.12); --accent-glow:rgba(0,229,255,.25);
+  --danger:#ff4757; --danger-dim:rgba(255,71,87,.12);
+  --warn:#ffa502;   --warn-dim:rgba(255,165,2,.12);
+  --ok:#2ed573;     --ok-dim:rgba(46,213,115,.12);
+  --purple:#a78bfa; --purple-dim:rgba(167,139,250,.12);
+  --teal:#00bcd4;   --teal-dim:rgba(0,188,212,.12);
+  --mono:'Space Mono',monospace; --sans:'Syne',sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);min-height:100vh;transition:background 0.5s;}
+body.critical-mode{background:#1a0305;animation:criticalPulse 2s ease-in-out infinite;}
+@keyframes criticalPulse{0%,100%{background:#1a0305;}50%{background:#200508;}}
+body::before{
+  content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
+  background-image:linear-gradient(rgba(0,229,255,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(0,229,255,.025) 1px,transparent 1px);
+  background-size:40px 40px;
+}
+header{
+  position:sticky;top:0;z-index:100;height:60px;
+  background:rgba(10,12,16,.94);backdrop-filter:blur(20px);
+  border-bottom:1px solid var(--border);
+  padding:0 2rem;display:flex;align-items:center;justify-content:space-between;
+}
+.logo{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:13px;letter-spacing:.05em;color:var(--accent);}
+.logo-icon{width:28px;height:28px;border:1.5px solid var(--accent);border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:14px;box-shadow:0 0 12px var(--accent-glow);}
+.live-badge{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11px;color:var(--ok);letter-spacing:.08em;}
+.live-dot{width:6px;height:6px;border-radius:50%;background:var(--ok);box-shadow:0 0 6px var(--ok);animation:pulse 1.5s ease-in-out infinite;}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(.7)}}
+
+/* ===== CONNECTION STATUS BADGE ===== */
+.conn-badge{
+  display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10px;
+  letter-spacing:.06em;padding:3px 9px;border-radius:12px;
+  border:1px solid rgba(46,213,115,.3);background:rgba(46,213,115,.07);color:var(--ok);
+  transition:all .4s;
+}
+.conn-badge.offline{border-color:rgba(255,71,87,.3);background:rgba(255,71,87,.07);color:var(--danger);}
+.conn-dot{width:5px;height:5px;border-radius:50%;background:currentColor;flex-shrink:0;}
+
+.htime{font-family:var(--mono);font-size:12px;color:var(--muted);}
+main{
+  position:relative;z-index:1;
+  max-width:1500px;margin:0 auto;padding:1.5rem 2rem;
+  display:grid;grid-template-columns:1fr 1fr 1fr 320px;gap:1rem;
+}
+.page-title{grid-column:1/-1;display:flex;align-items:flex-end;justify-content:space-between;padding-bottom:.5rem;}
+.page-title h1{font-size:26px;font-weight:800;letter-spacing:-.02em;}
+.page-title h1 span{color:var(--accent);}
+.page-title p{font-family:var(--mono);font-size:10px;color:var(--muted);letter-spacing:.1em;margin-top:3px;}
+.chip{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.08em;padding:4px 10px;border-radius:20px;}
+.chip.good  {background:var(--ok-dim);     color:var(--ok);     border:1px solid rgba(46,213,115,.25);}
+.chip.low   {background:var(--ok-dim);     color:var(--ok);     border:1px solid rgba(46,213,115,.25);}
+.chip.medium{background:var(--warn-dim);   color:var(--warn);   border:1px solid rgba(255,165,2,.25);}
+.chip.high  {background:var(--danger-dim); color:var(--danger); border:1px solid rgba(255,71,87,.25);}
+.stat{
+  background:var(--surface);border:1px solid var(--border);border-radius:12px;
+  padding:1.1rem 1.3rem;position:relative;overflow:hidden;
+  transition:border-color .2s,transform .2s;animation:fadeUp .4s ease both;
+}
+.stat:hover{border-color:var(--border-hi);transform:translateY(-2px);}
+.stat::after{content:'';position:absolute;top:0;left:0;right:0;height:2px;border-radius:12px 12px 0 0;}
+.stat.ca::after{background:linear-gradient(90deg,transparent,var(--accent),transparent);}
+.stat.cd::after{background:linear-gradient(90deg,transparent,var(--danger),transparent);}
+.stat.cg::after{background:linear-gradient(90deg,transparent,var(--ok),transparent);}
+.stat.cp::after{background:linear-gradient(90deg,transparent,var(--purple),transparent);}
+.stat.ct::after{background:linear-gradient(90deg,transparent,var(--teal),transparent);}
+.stat-lbl{font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:.12em;text-transform:uppercase;margin-bottom:6px;}
+.stat-val{font-size:28px;font-weight:700;letter-spacing:-.02em;line-height:1;margin-bottom:3px;}
+.stat-val.a{color:var(--accent);}
+.stat-val.d{color:var(--danger);}
+.stat-val.g{color:var(--ok);}
+.stat-val.p{color:var(--purple);}
+.stat-val.t{color:var(--teal);}
+.stat-sub{font-family:var(--mono);font-size:10px;color:var(--muted);}
+.stat-ico{position:absolute;top:1rem;right:1.1rem;font-size:18px;opacity:.2;}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:1.3rem;animation:fadeUp .5s ease both;}
+.card-title{
+  font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:.14em;
+  text-transform:uppercase;margin-bottom:1rem;display:flex;align-items:center;gap:8px;
+}
+.card-title::after{content:'';flex:1;height:1px;background:var(--border);}
+@keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+.chart-wrap{grid-column:1/4;}
+.hmap-wrap {grid-column:1/4;}
+.behavior-wrap{grid-column:1/4;}
+.sidebar   {grid-column:4;grid-row:2/12;display:flex;flex-direction:column;gap:1rem;}
+.chart-box{position:relative;height:200px;width:100%;margin-top:8px;}
+.hmap-box {position:relative;height:170px;width:100%;}
+.score-num{font-family:var(--mono);font-size:36px;font-weight:700;line-height:1;}
+.score-max{font-family:var(--mono);font-size:13px;color:var(--muted);}
+.conf-row{
+  display:flex;align-items:center;gap:12px;
+  background:var(--surface2);border:1px solid var(--border);
+  border-radius:8px;padding:9px 14px;margin:10px 0 12px;
+}
+.conf-lbl{font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:.12em;text-transform:uppercase;white-space:nowrap;}
+.conf-track{flex:1;height:5px;background:rgba(255,255,255,.05);border-radius:3px;overflow:hidden;}
+.conf-fill{height:100%;border-radius:3px;transition:width .5s ease,background .4s;}
+.conf-val{font-family:var(--mono);font-size:18px;font-weight:700;min-width:44px;text-align:right;transition:color .4s;}
+.fb-track{height:5px;background:rgba(255,255,255,.05);border-radius:3px;overflow:hidden;margin:8px 0 3px;}
+.fb-fill{height:100%;border-radius:3px;transition:width .5s ease,background .4s;}
+.alert-pop{border-radius:10px;border:1px solid var(--border);padding:1rem 1.1rem;position:relative;overflow:hidden;animation:fadeUp .3s ease;}
+.alert-pop.h{border-color:rgba(255,71,87,.45);box-shadow:0 0 20px rgba(255,71,87,.12);}
+.alert-pop.m{border-color:rgba(255,165,2,.45); box-shadow:0 0 20px rgba(255,165,2,.1);}
+.alert-pop.l{border-color:rgba(0,229,255,.3);}
+.alert-pop::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;}
+.alert-pop.h::before{background:var(--danger);}
+.alert-pop.m::before{background:var(--warn);}
+.alert-pop.l::before{background:var(--accent);}
+.a-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:6px;}
+.a-title{font-size:13px;font-weight:700;line-height:1.3;}
+.a-badge{font-family:var(--mono);font-size:9px;letter-spacing:.08em;padding:2px 7px;border-radius:4px;font-weight:700;flex-shrink:0;margin-top:2px;}
+.a-badge.H{background:var(--danger-dim);color:var(--danger);border:1px solid rgba(255,71,87,.3);}
+.a-badge.M{background:var(--warn-dim);  color:var(--warn);  border:1px solid rgba(255,165,2,.3);}
+.a-badge.L{background:var(--accent-dim);color:var(--accent);border:1px solid rgba(0,229,255,.2);}
+.a-desc{font-family:var(--mono);font-size:10px;color:var(--muted);margin-bottom:12px;display:flex;align-items:center;gap:5px;line-height:1.5;}
+.a-actions{display:flex;gap:6px;flex-wrap:wrap;}
+.btn{
+  border:1px solid var(--border-hi);background:transparent;color:var(--muted);
+  font-family:var(--mono);font-size:10px;padding:6px 12px;border-radius:6px;
+  cursor:pointer;transition:all .15s;letter-spacing:.04em;
+}
+.btn:hover{background:var(--surface2);color:var(--text);border-color:rgba(255,255,255,.3);}
+.btn.ack{background:var(--accent-dim);color:var(--accent);border-color:rgba(0,229,255,.35);}
+.btn.ack:hover{background:rgba(0,229,255,.2);}
+.btn.ack-high{background:var(--danger-dim);color:var(--danger);border-color:rgba(255,71,87,.35);}
+.btn.ack-high:hover{background:rgba(255,71,87,.22);}
+.hist-list{display:flex;flex-direction:column;gap:5px;max-height:190px;overflow-y:auto;}
+.hist-list::-webkit-scrollbar{width:3px;}
+.hist-list::-webkit-scrollbar-thumb{background:var(--border-hi);border-radius:2px;}
+.hist-item{
+  display:flex;align-items:center;gap:7px;padding:6px 9px;
+  background:var(--surface2);border-radius:6px;border:1px solid var(--border);
+  transition:border-color .15s;
+}
+.hist-item:hover{border-color:var(--border-hi);}
+.h-dot{width:5px;height:5px;border-radius:50%;flex-shrink:0;}
+.h-msg{flex:1;font-size:11px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.h-act{font-family:var(--mono);font-size:9px;font-weight:700;flex-shrink:0;}
+.h-act.ig{color:var(--danger);}
+.h-act.tk{color:var(--ok);}
+.h-act.sn{color:var(--warn);}
+.sum-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;}
+.sum-item{background:var(--surface2);border-radius:7px;padding:9px 11px;border:1px solid var(--border);}
+.sum-item label{font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;display:block;margin-bottom:3px;}
+.sum-item span{font-size:14px;font-weight:700;}
+.warn-banner{
+  background:rgba(255,165,2,.07);border:1px solid rgba(255,165,2,.3);border-radius:8px;
+  padding:9px 11px;font-size:11px;color:var(--warn);
+  display:flex;gap:7px;align-items:flex-start;margin-top:10px;
+}
+.supp-banner{
+  background:rgba(167,139,250,.07);border:1px solid rgba(167,139,250,.25);border-radius:8px;
+  padding:9px 11px;font-size:11px;color:var(--purple);
+  display:none;gap:7px;align-items:flex-start;margin-top:6px;
+}
+.dl-btn{
+  display:flex;align-items:center;justify-content:center;gap:7px;
+  background:rgba(0,229,255,.05);border:1px solid rgba(0,229,255,.2);
+  color:var(--accent);font-family:var(--mono);font-size:10px;
+  padding:8px 14px;border-radius:8px;cursor:pointer;transition:all .2s;
+  width:100%;letter-spacing:.06em;margin-top:10px;
+}
+.dl-btn:hover{background:rgba(0,229,255,.12);}
+.exp-btn{
+  display:flex;align-items:center;gap:4px;background:rgba(255,255,255,.03);
+  border:1px solid var(--border-hi);color:var(--muted);font-family:var(--mono);
+  font-size:9px;padding:4px 9px;border-radius:6px;cursor:pointer;
+  transition:all .2s;letter-spacing:.06em;
+}
+.exp-btn:hover{background:var(--surface2);color:var(--text);}
+.exp-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:.9rem;}
+.tl-card{border-color:rgba(255,71,87,.25);}
+.tl-list{max-height:180px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;}
+.tl-list::-webkit-scrollbar{width:3px;}
+.tl-list::-webkit-scrollbar-thumb{background:rgba(255,71,87,.3);border-radius:2px;}
+.tl-item{
+  font-family:var(--mono);font-size:10px;color:var(--danger);
+  padding:5px 8px;background:rgba(255,71,87,.05);
+  border-radius:5px;border:1px solid rgba(255,71,87,.1);
+}
+
+/* ===== THREAT SCORE WIDGET ===== */
+.threat-score-card{
+  background:linear-gradient(135deg,rgba(255,71,87,.08) 0%,rgba(10,12,16,1) 60%);
+  border:1px solid rgba(255,71,87,.3);border-radius:12px;
+  padding:1.1rem 1.3rem;position:relative;overflow:hidden;animation:fadeUp .4s ease both;
+}
+.threat-score-card::after{
+  content:'';position:absolute;top:0;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,transparent,var(--danger),transparent);
+}
+.threat-score-bar-track{height:8px;background:rgba(255,255,255,.06);border-radius:4px;overflow:hidden;margin:8px 0 4px;}
+.threat-score-bar{height:100%;border-radius:4px;transition:width .6s cubic-bezier(.4,0,.2,1),background .4s;}
+
+/* ===== ACTION STATS ROW ===== */
+.action-stats-row{
+  display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;
+  background:var(--surface2);border-radius:8px;padding:8px;
+  border:1px solid var(--border);margin-bottom:10px;
+}
+.action-stat-item{text-align:center;}
+.action-stat-item .aval{font-family:var(--mono);font-size:18px;font-weight:700;}
+.action-stat-item .albl{font-family:var(--mono);font-size:8px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;margin-top:2px;}
+
+/* ===== TIMELINE MODAL ===== */
+.tl-modal-overlay{
+  position:fixed;inset:0;background:rgba(0,0,0,.75);backdrop-filter:blur(6px);
+  z-index:10000;display:none;align-items:center;justify-content:center;
+}
+.tl-modal-overlay.open{display:flex;}
+.tl-modal{
+  background:var(--surface);border:1px solid var(--border-hi);border-radius:16px;
+  width:640px;max-width:95vw;max-height:80vh;
+  display:flex;flex-direction:column;overflow:hidden;
+  box-shadow:0 0 60px rgba(0,0,0,.6);animation:slideUp .3s cubic-bezier(.4,0,.2,1);
+}
+@keyframes slideUp{from{transform:translateY(30px);opacity:0}to{transform:translateY(0);opacity:1}}
+.tl-modal-header{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:1.1rem 1.4rem;border-bottom:1px solid var(--border);flex-shrink:0;
+}
+.tl-modal-header h2{font-family:var(--mono);font-size:13px;color:var(--accent);letter-spacing:.08em;}
+.tl-modal-close{
+  background:transparent;border:1px solid var(--border-hi);color:var(--muted);
+  font-family:var(--mono);font-size:11px;padding:4px 10px;border-radius:6px;cursor:pointer;transition:all .15s;
+}
+.tl-modal-close:hover{background:var(--surface2);color:var(--text);}
+.tl-modal-stats{
+  display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:0;
+  border-bottom:1px solid var(--border);flex-shrink:0;
+}
+.tl-modal-stat{padding:.8rem 1rem;text-align:center;border-right:1px solid var(--border);}
+.tl-modal-stat:last-child{border-right:none;}
+.tl-modal-stat .mval{font-family:var(--mono);font-size:20px;font-weight:700;}
+.tl-modal-stat .mlbl{font-family:var(--mono);font-size:8px;color:var(--muted);letter-spacing:.12em;text-transform:uppercase;margin-top:2px;}
+.tl-modal-body{overflow-y:auto;padding:1rem 1.4rem;flex:1;}
+.tl-modal-body::-webkit-scrollbar{width:3px;}
+.tl-modal-body::-webkit-scrollbar-thumb{background:var(--border-hi);border-radius:2px;}
+.tl-entry{
+  display:flex;align-items:center;gap:10px;padding:9px 12px;
+  border-radius:8px;border:1px solid transparent;margin-bottom:5px;
+  animation:slideInRight .3s cubic-bezier(.4,0,.2,1) both;
+}
+@keyframes slideInRight{from{opacity:0;transform:translateX(30px);}to{opacity:1;transform:translateX(0);}}
+.tl-entry.blocked{background:rgba(255,71,87,.06);border-color:rgba(255,71,87,.2);}
+.tl-entry.killed {background:rgba(255,165,2,.06); border-color:rgba(255,165,2,.2);}
+.tl-entry.trusted{background:rgba(46,213,115,.06);border-color:rgba(46,213,115,.2);}
+.tl-time{font-family:var(--mono);font-size:9px;color:var(--muted);flex-shrink:0;min-width:70px;}
+.tl-icon{font-size:13px;flex-shrink:0;}
+.tl-app{font-family:var(--mono);font-size:11px;font-weight:700;flex:1;}
+.tl-entry.blocked .tl-app{color:var(--danger);}
+.tl-entry.killed  .tl-app{color:var(--warn);}
+.tl-entry.trusted .tl-app{color:var(--ok);}
+.tl-action-badge{font-family:var(--mono);font-size:9px;font-weight:700;padding:2px 7px;border-radius:4px;flex-shrink:0;}
+.tl-entry.blocked .tl-action-badge{background:var(--danger-dim);color:var(--danger);}
+.tl-entry.killed  .tl-action-badge{background:var(--warn-dim);  color:var(--warn);}
+.tl-entry.trusted .tl-action-badge{background:var(--ok-dim);    color:var(--ok);}
+.tl-repeat{
+  font-family:var(--mono);font-size:9px;color:var(--purple);
+  padding:2px 6px;border-radius:4px;background:var(--purple-dim);flex-shrink:0;
+}
+
+/* ===== BEHAVIOR PROFILING PANEL ===== */
+.behavior-panel{
+  background:var(--surface);border:1px solid rgba(0,188,212,.25);border-radius:12px;
+  padding:1.3rem;animation:fadeUp .5s ease both;position:relative;overflow:hidden;
+}
+.behavior-panel::after{
+  content:'';position:absolute;top:0;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,transparent,var(--teal),transparent);
+}
+.bp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin-top:4px;}
+.bp-card{
+  background:var(--surface2);border:1px solid var(--border);border-radius:8px;
+  padding:10px 12px;transition:border-color .2s,transform .15s;cursor:pointer;
+}
+.bp-card:hover{border-color:var(--teal);transform:translateY(-2px);}
+.bp-app-name{font-family:var(--mono);font-size:11px;font-weight:700;color:var(--teal);margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.bp-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;}
+.bp-lbl{font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:.08em;}
+.bp-val{font-family:var(--mono);font-size:10px;font-weight:700;}
+.bp-bar-wrap{height:3px;background:rgba(255,255,255,.05);border-radius:2px;overflow:hidden;margin:4px 0;}
+.bp-bar{height:100%;border-radius:2px;transition:width .5s ease;}
+.bp-hours{font-family:var(--mono);font-size:9px;color:var(--accent);background:var(--accent-dim);padding:2px 6px;border-radius:4px;display:inline-block;margin-top:4px;}
+.bp-empty{font-family:var(--mono);font-size:11px;color:var(--muted);text-align:center;padding:2rem 0;}
+
+/* ===== BEHAVIOR VIOLATION ALERTS ===== */
+.bv-list{display:flex;flex-direction:column;gap:5px;max-height:260px;overflow-y:auto;}
+.bv-list::-webkit-scrollbar{width:3px;}
+.bv-list::-webkit-scrollbar-thumb{background:rgba(255,165,2,.3);border-radius:2px;}
+.bv-item{
+  padding:8px 10px;border-radius:7px;
+  background:rgba(255,165,2,.06);border:1px solid rgba(255,165,2,.2);
+  animation:bvSlideIn 0.4s cubic-bezier(.4,0,.2,1) both;
+}
+@keyframes bvSlideIn{
+  from{transform:translateX(100%);opacity:0;}
+  to{transform:translateX(0);opacity:1;}
+}
+.bv-item.time-anomaly{background:rgba(167,139,250,.06);border-color:rgba(167,139,250,.25);}
+.bv-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:3px;}
+.bv-app{font-family:var(--mono);font-size:11px;font-weight:700;color:var(--warn);}
+.bv-item.time-anomaly .bv-app{color:var(--purple);}
+.bv-time{font-family:var(--mono);font-size:9px;color:var(--muted);}
+.bv-detail{font-family:var(--mono);font-size:10px;color:var(--muted);line-height:1.5;}
+.bv-badge{font-family:var(--mono);font-size:8px;font-weight:700;padding:2px 6px;border-radius:4px;flex-shrink:0;}
+.bv-badge.cpu   {background:var(--danger-dim);color:var(--danger);}
+.bv-badge.mem   {background:var(--warn-dim);  color:var(--warn);}
+.bv-badge.time  {background:var(--purple-dim);color:var(--purple);}
+.bv-badge.thread{background:var(--teal-dim);  color:var(--teal);}
+.bv-badge.general{background:var(--warn-dim); color:var(--warn);}
+.bv-empty{font-family:var(--mono);font-size:11px;color:var(--muted);text-align:center;padding:1.5rem 0;}
+.bv-severity-track{height:4px;background:rgba(255,255,255,.06);border-radius:2px;overflow:hidden;margin-top:6px;}
+.bv-severity-bar{height:100%;border-radius:2px;animation:bvBarGrow 0.5s cubic-bezier(.4,0,.2,1) both;}
+@keyframes bvBarGrow{from{width:0%;}}
+
+/* ===== STATUS PANEL ===== */
+.bv-system-status{
+  padding:10px 14px;border-radius:8px;
+  background:rgba(46,213,115,.06);border-left:4px solid var(--ok);
+  margin-bottom:10px;font-family:var(--mono);font-size:11px;color:var(--ok);
+  transition:background .4s,border-color .4s,color .4s;
+}
+.bv-system-status.danger{background:rgba(255,71,87,.08);border-left-color:var(--danger);color:var(--danger);}
+.bv-system-status.warn  {background:rgba(255,165,2,.08); border-left-color:var(--warn);  color:var(--warn);}
+
+/* Mini stats bar */
+.bv-stats-bar{
+  display:flex;align-items:center;gap:16px;
+  background:var(--surface2);border:1px solid var(--border);border-radius:7px;
+  padding:8px 12px;margin-bottom:8px;font-family:var(--mono);font-size:10px;
+}
+.bv-stats-bar span{color:var(--muted);}
+.bv-stats-bar b{color:var(--text);}
+
+/* Last activity */
+.bv-last-activity{
+  font-family:var(--mono);font-size:10px;color:var(--muted);
+  margin-bottom:8px;padding:6px 10px;
+  background:var(--surface2);border-radius:6px;border:1px solid var(--border);
+}
+.bv-last-activity span{color:var(--accent);}
+
+/* Scanning text loop */
+.bv-scanning{
+  font-family:var(--mono);font-size:10px;color:var(--muted);
+  font-style:italic;margin-bottom:10px;
+  display:flex;align-items:center;gap:6px;
+}
+.bv-scanning::before{
+  content:'';display:inline-block;width:6px;height:6px;border-radius:50%;
+  background:var(--teal);box-shadow:0 0 6px var(--teal);
+  animation:pulse 1.5s ease-in-out infinite;
+}
+
+/* Demo button */
+.bv-demo-btn{
+  display:flex;align-items:center;gap:8px;
+  background:rgba(255,71,87,.08);border:1px solid rgba(255,71,87,.4);
+  color:var(--danger);font-family:var(--mono);font-size:10px;letter-spacing:.06em;
+  padding:8px 16px;border-radius:7px;cursor:pointer;
+  transition:all .2s;margin-top:8px;width:fit-content;
+}
+.bv-demo-btn:hover{background:rgba(255,71,87,.16);border-color:var(--danger);box-shadow:0 0 14px rgba(255,71,87,.2);}
+
+/* ===== CONTEXT RULES LEGEND ===== */
+.ctx-legend{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;}
+.ctx-pill{font-family:var(--mono);font-size:9px;padding:3px 8px;border-radius:4px;letter-spacing:.06em;}
+.ctx-pill.dev      {background:var(--ok-dim);     color:var(--ok);     border:1px solid rgba(46,213,115,.2);}
+.ctx-pill.malicious{background:var(--danger-dim); color:var(--danger); border:1px solid rgba(255,71,87,.2);}
+.ctx-pill.rare     {background:var(--warn-dim);   color:var(--warn);   border:1px solid rgba(255,165,2,.2);}
+
+/* ===== CRITICAL MODE BANNER ===== */
+#criticalBanner{
+  display:none;position:fixed;top:60px;left:0;right:0;z-index:200;
+  background:linear-gradient(90deg,rgba(255,71,87,.95),rgba(180,20,35,.95));
+  border-bottom:2px solid var(--danger);padding:10px 2rem;
+  font-family:var(--mono);font-size:12px;font-weight:700;color:#fff;
+  letter-spacing:.1em;text-align:center;
+  animation:flashBanner 1s ease-in-out infinite alternate;
+}
+@keyframes flashBanner{from{opacity:.85}to{opacity:1}}
+
+/* ===== FLASK OFFLINE NOTICE ===== */
+#flaskNotice{
+  display:none;position:fixed;top:70px;left:50%;transform:translateX(-50%);
+  background:rgba(255,165,2,.1);border:1px solid rgba(255,165,2,.4);
+  color:var(--warn);font-family:var(--mono);font-size:10px;
+  padding:6px 18px;border-radius:16px;z-index:9990;
+  letter-spacing:.06em;white-space:nowrap;backdrop-filter:blur(10px);
+}
+#flaskNotice.show{display:block;}
+
+/* ===== ACTION AUTO POPUP ===== */
+#actionPopup{
+  position:fixed;bottom:80px;right:20px;background:var(--surface);
+  border:1px solid var(--border-hi);padding:14px 18px;border-radius:12px;
+  font-family:var(--mono);font-size:11px;color:var(--text);
+  z-index:9999;box-shadow:0 8px 32px rgba(0,0,0,.5);
+  display:none;min-width:260px;max-width:320px;
+  animation:popIn .3s cubic-bezier(.4,0,.2,1);
+}
+@keyframes popIn{from{opacity:0;transform:translateY(20px) scale(.95)}to{opacity:1;transform:translateY(0) scale(1)}}
+.ap-title{font-size:13px;font-weight:700;margin-bottom:6px;display:flex;align-items:center;gap:8px;}
+.ap-app{color:var(--text);margin-bottom:3px;}
+.ap-score-change{font-size:10px;margin-top:6px;}
+
+/* ===== BEHAVIOR VIOLATION POPUP ===== */
+#bvPopup{
+  position:fixed;bottom:20px;left:20px;background:var(--surface);
+  border:1px solid rgba(255,165,2,.4);padding:14px 18px;border-radius:12px;
+  font-family:var(--mono);font-size:11px;color:var(--text);
+  display:none;z-index:9998;box-shadow:0 8px 32px rgba(0,0,0,.5);
+  min-width:280px;max-width:360px;animation:popIn .3s cubic-bezier(.4,0,.2,1);
+}
+#bvPopup.time-type{border-color:rgba(167,139,250,.4);}
+.bvp-title{font-size:12px;font-weight:700;margin-bottom:6px;color:var(--warn);}
+#bvPopup.time-type .bvp-title{color:var(--purple);}
+.bvp-detail{font-size:10px;color:var(--muted);line-height:1.6;}
+
+/* ===== SIMPLE TOAST ===== */
+#popup{
+  position:fixed;bottom:20px;right:20px;background:var(--surface);
+  border:1px solid var(--border-hi);padding:12px 16px;border-radius:10px;
+  font-family:var(--mono);font-size:11px;color:var(--text);
+  display:none;z-index:9999;box-shadow:0 0 20px rgba(0,0,0,.4);
+}
+
+/* ===== TIMELINE OPEN BUTTON ===== */
+.tl-open-btn{
+  display:flex;align-items:center;justify-content:center;gap:7px;
+  background:rgba(255,71,87,.06);border:1px solid rgba(255,71,87,.3);
+  color:var(--danger);font-family:var(--mono);font-size:10px;
+  padding:8px 14px;border-radius:8px;cursor:pointer;
+  transition:all .2s;width:100%;letter-spacing:.06em;margin-top:8px;
+}
+.tl-open-btn:hover{background:rgba(255,71,87,.14);}
+
+/* ===== PROFILE MODAL ===== */
+.profile-modal-overlay{
+  position:fixed;inset:0;background:rgba(0,0,0,.8);backdrop-filter:blur(8px);
+  z-index:10001;display:none;align-items:center;justify-content:center;
+}
+.profile-modal-overlay.open{display:flex;}
+.profile-modal{
+  background:var(--surface);border:1px solid rgba(0,188,212,.35);border-radius:16px;
+  width:500px;max-width:95vw;max-height:80vh;display:flex;flex-direction:column;
+  overflow:hidden;box-shadow:0 0 60px rgba(0,0,0,.7);animation:slideUp .3s cubic-bezier(.4,0,.2,1);
+}
+.pm-header{display:flex;align-items:center;justify-content:space-between;padding:1.1rem 1.4rem;border-bottom:1px solid var(--border);}
+.pm-header h2{font-family:var(--mono);font-size:13px;color:var(--teal);letter-spacing:.08em;}
+.pm-close{background:transparent;border:1px solid var(--border-hi);color:var(--muted);font-family:var(--mono);font-size:11px;padding:4px 10px;border-radius:6px;cursor:pointer;transition:all .15s;}
+.pm-close:hover{background:var(--surface2);color:var(--text);}
+.pm-body{overflow-y:auto;padding:1.2rem 1.4rem;flex:1;}
+.pm-stat-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:14px;}
+.pm-stat{background:var(--surface2);border-radius:8px;padding:10px;border:1px solid var(--border);text-align:center;}
+.pm-stat .pv{font-family:var(--mono);font-size:16px;font-weight:700;display:block;}
+.pm-stat .pl{font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;margin-top:3px;display:block;}
+.pm-section{font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:.14em;text-transform:uppercase;margin:10px 0 6px;border-bottom:1px solid var(--border);padding-bottom:5px;}
+.pm-bar-row{display:flex;align-items:center;gap:10px;margin-bottom:6px;}
+.pm-bar-lbl{font-family:var(--mono);font-size:10px;color:var(--muted);min-width:80px;}
+.pm-bar-wrap{flex:1;height:6px;background:rgba(255,255,255,.05);border-radius:3px;overflow:hidden;}
+.pm-bar{height:100%;border-radius:3px;transition:width .6s ease;}
+.pm-bar-val{font-family:var(--mono);font-size:10px;min-width:50px;text-align:right;}
+</style>
+</head>
+<body>
+
+<div id="criticalBanner">🚨 SYSTEM UNDER THREAT — CRITICAL SECURITY ALERT — THREAT SCORE CRITICAL 🚨</div>
+<div id="flaskNotice">⚠ Flask backend offline — live monitor disabled. Alert fatigue system still running.</div>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">&#x2B21;</div>
+    SECURE_SYS_V1
+  </div>
+  <div style="display:flex;align-items:center;gap:1.5rem;">
+    <div class="live-badge"><div class="live-dot"></div>MONITORING ACTIVE</div>
+    <div class="conn-badge" id="connBadge"><div class="conn-dot"></div><span id="connText">CONNECTING...</span></div>
+    <div class="htime" id="htime">&#x2014;</div>
+  </div>
+</header>
+
+<main>
+
+  <div class="page-title">
+    <div>
+      <h1>Security <span>Alert</span> Dashboard</h1>
+      <p>REAL-TIME THREAT MONITORING &amp; FATIGUE ANALYSIS</p>
+    </div>
+    <div class="chip good" id="attChip" style="font-size:11px;padding:5px 14px;">
+      &#x25CF; USER ATTENTION: GOOD
+    </div>
+  </div>
+
+  <!-- STAT CARDS -->
+  <div class="stat ca" style="grid-column:1;grid-row:2;animation-delay:.05s">
+    <div class="stat-lbl">Total Alerts</div>
+    <div class="stat-val a" id="sTotal">0</div>
+    <div class="stat-sub">Detected this session</div>
+    <div class="stat-ico">&#x25C8;</div>
+  </div>
+
+  <div class="stat cd" style="grid-column:2;grid-row:2;animation-delay:.1s">
+    <div class="stat-lbl">Ignored %</div>
+    <div class="stat-val d" id="sIgnPct">0%</div>
+    <div class="stat-sub" id="sIgnSub">0 alerts ignored</div>
+    <div class="stat-ico">&#x25CE;</div>
+  </div>
+
+  <div class="stat cg" style="grid-column:3;grid-row:2;animation-delay:.15s">
+    <div class="stat-lbl">Actions Taken</div>
+    <div class="stat-val g" id="sActions">0</div>
+    <div class="stat-sub">Acknowledged responses</div>
+    <div class="stat-ico">&#x2726;</div>
+  </div>
+
+  <!-- FATIGUE CHART -->
+  <div class="card chart-wrap" style="grid-row:3;animation-delay:.2s">
+    <div class="card-title">Fatigue score over time</div>
+    <div style="display:flex;align-items:baseline;gap:6px;margin-bottom:4px;">
+      <div class="score-num" id="scoreNum" style="color:var(--accent)">0.0</div>
+      <div class="score-max">/ 20</div>
+      <div style="margin-left:10px;display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10px;color:var(--muted);">
+        Level: <span class="chip low" id="lvlChip" style="font-size:9px;padding:2px 8px;">LOW</span>
+      </div>
+    </div>
+    <div class="conf-row">
+      <div class="conf-lbl">Alert Confidence</div>
+      <div class="conf-track"><div class="conf-fill" id="confFill" style="width:75%;background:var(--accent);"></div></div>
+      <div class="conf-val" id="confDisp" style="color:var(--accent);">75%</div>
+    </div>
+    <div class="chart-box"><canvas id="fatigueChart"></canvas></div>
+  </div>
+
+  <!-- HEATMAP -->
+  <div class="card hmap-wrap" style="grid-row:4;animation-delay:.25s">
+    <div class="exp-row">
+      <div class="card-title" style="margin:0">Alert frequency heatmap</div>
+      <button class="exp-btn" onclick="exportCSV()">&#x2193; EXPORT CSV</button>
+    </div>
+    <div class="hmap-box"><canvas id="heatChart"></canvas></div>
+    <div class="warn-banner" id="warnBanner" style="display:none">
+      <span>&#x26A0;</span>
+      <div>
+        <div style="font-weight:700;margin-bottom:2px;font-size:12px">LOW alerts are being ignored repeatedly.</div>
+        <div style="font-size:10px;opacity:.85">This indicates increasing fatigue risk.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BEHAVIOR PROFILING ENGINE PANEL -->
+  <div class="behavior-panel behavior-wrap" style="grid-row:5;animation-delay:.3s">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+      <div>
+        <div style="font-family:var(--mono);font-size:9px;color:var(--teal);letter-spacing:.14em;text-transform:uppercase;margin-bottom:4px;">🧠 BEHAVIOR PROFILING ENGINE</div>
+        <div style="font-size:12px;color:var(--muted);font-family:var(--mono);">Per-app behavioral baselines — CPU · RAM · Threads · Active Hours</div>
+      </div>
+      <button class="exp-btn" onclick="fetchProfiles()" style="border-color:rgba(0,188,212,.3);color:var(--teal);">↻ REFRESH</button>
+    </div>
+    <div class="ctx-legend">
+      <span class="ctx-pill dev">✔ DEV TOOL → severity reduced</span>
+      <span class="ctx-pill malicious">✘ KNOWN MALICIOUS → max severity</span>
+      <span class="ctx-pill rare">⚡ RARE APP → severity +2</span>
+    </div>
+    <div class="bp-grid" id="bpGrid">
+      <div class="bp-empty">Waiting for behavioral data...<br><span style="font-size:9px;opacity:.6">Profiles build after ≥10 samples</span></div>
+    </div>
+  </div>
+
+  <!-- BEHAVIOR VIOLATION ALERTS -->
+  <div class="card behavior-wrap" style="grid-row:6;border-color:rgba(255,165,2,.2);animation-delay:.35s">
+    <div class="exp-row">
+      <div class="card-title" style="margin:0;color:var(--warn)">⚠ BEHAVIOR VIOLATION ALERTS</div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <div style="font-family:var(--mono);font-size:9px;color:var(--muted)" id="bvCount">0 violations</div>
+        <button class="bv-demo-btn" onclick="triggerBVDemo()">🔥 Run Demo Threat</button>
+      </div>
+    </div>
+    <div id="bvSystemStatus" class="bv-system-status">
+      🟢 SYSTEM STATUS: STABLE &nbsp;|&nbsp; Monitoring behavior patterns...
+    </div>
+    <div class="bv-stats-bar">
+      Violations Today: <b id="bvStatTotal">0</b>
+      &nbsp;|&nbsp;
+      High Risk: <b id="bvStatHigh" style="color:var(--danger)">0</b>
+      &nbsp;|&nbsp;
+      Last Alert: <b id="bvStatLast" style="color:var(--accent)">--</b>
+    </div>
+    <div class="bv-last-activity" id="bvLastActivity">No recent activity</div>
+    <div class="bv-scanning" id="bvScanningText">Scanning system behavior...</div>
+    <div class="bv-list" id="bvList">
+      <div class="bv-empty">No behavior violations detected.<br>System is within normal behavioral baselines.</div>
+    </div>
+  </div>
+
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+
+    <div class="card" style="padding:1.1rem;animation-delay:.1s">
+      <div class="card-title">Active alert</div>
+      <div id="alertArea"></div>
+    </div>
+
+    <div class="stat cp" style="animation-delay:.12s">
+      <div class="stat-lbl">Alert Confidence</div>
+      <div class="stat-val p" id="sConf">75%</div>
+      <div class="stat-sub" id="sConfSub">Signature verified</div>
+      <div class="stat-ico">&#x25C6;</div>
+    </div>
+
+    <!-- THREAT SCORE CARD -->
+    <div class="threat-score-card" style="animation-delay:.13s">
+      <div class="stat-lbl" style="margin-bottom:6px">⚠ Threat Score</div>
+      <div style="display:flex;align-items:baseline;gap:6px">
+        <div style="font-family:var(--mono);font-size:32px;font-weight:700;color:var(--danger)" id="threatNum">0</div>
+        <div style="font-family:var(--mono);font-size:12px;color:var(--muted)">/ 100</div>
+        <div style="margin-left:8px;" id="threatChip"><span class="chip low" style="font-size:9px;padding:2px 8px;">SAFE</span></div>
+      </div>
+      <div class="threat-score-bar-track">
+        <div class="threat-score-bar" id="threatBar" style="width:0%;background:var(--ok)"></div>
+      </div>
+      <div class="action-stats-row">
+        <div class="action-stat-item">
+          <div class="aval" style="color:var(--danger)" id="asBlocked">0</div>
+          <div class="albl">Blocked</div>
+        </div>
+        <div class="action-stat-item">
+          <div class="aval" style="color:var(--warn)" id="asKilled">0</div>
+          <div class="albl">Killed</div>
+        </div>
+        <div class="action-stat-item">
+          <div class="aval" style="color:var(--ok)" id="asTrusted">0</div>
+          <div class="albl">Trusted</div>
+        </div>
+      </div>
+      <button class="tl-open-btn" onclick="openTimeline()">📋 VIEW FULL HISTORY</button>
+    </div>
+
+    <!-- BEHAVIOR VIOLATION MINI COUNTER -->
+    <div class="stat ct" style="animation-delay:.14s">
+      <div class="stat-lbl">Behavior Violations</div>
+      <div class="stat-val t" id="sBVCount">0</div>
+      <div class="stat-sub" id="sBVSub">No violations detected</div>
+      <div class="stat-ico">🧠</div>
+    </div>
+
+    <div class="card" style="animation-delay:.15s">
+      <div class="card-title">Fatigue breakdown</div>
+      <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;margin-bottom:3px">
+        <span style="color:var(--muted)">SCORE</span>
+        <span id="fbLabel">0.0 / 20</span>
+      </div>
+      <div class="fb-track"><div class="fb-fill" id="fbFill" style="width:0%;background:var(--accent)"></div></div>
+      <div class="sum-grid" style="margin-top:10px">
+        <div class="sum-item"><label>Ignored</label><span id="sumIgn" style="color:var(--danger)">0</span></div>
+        <div class="sum-item"><label>Actions</label><span id="sumAct" style="color:var(--ok)">0</span></div>
+        <div class="sum-item"><label>Fatigue</label><span id="sumLvl" style="color:var(--accent)">LOW</span></div>
+        <div class="sum-item"><label>Anomaly</label><span id="sumAno" style="color:var(--ok)">NORMAL</span></div>
+      </div>
+    </div>
+
+    <div class="supp-banner" id="suppBanner">
+      <span>&#x26A1;</span>
+      <div style="font-size:11px;">
+        <div style="font-weight:700;margin-bottom:2px">Suppression ACTIVE</div>
+        Fatigue &ge;10 — Low/Medium alerts are being suppressed
+      </div>
+    </div>
+
+    <div class="card" style="animation-delay:.2s">
+      <div class="card-title">Alert history (last 5)</div>
+      <div class="hist-list" id="histList"></div>
+    </div>
+
+    <div class="card" style="animation-delay:.25s">
+      <div class="card-title">System summary</div>
+      <div style="font-family:var(--mono);font-size:10px;color:var(--muted);line-height:1.9">
+        Total Alerts: <span style="color:var(--text)"      id="stTotal">0</span><br>
+        Ignored: <span style="color:var(--danger)"         id="stIgn">0</span><br>
+        Actions Taken: <span style="color:var(--ok)"       id="stAct">0</span><br>
+        Behavior Violations: <span style="color:var(--warn)" id="stBV">0</span><br>
+        Anomaly Status: <span style="color:var(--accent)"  id="stAno">NORMAL</span>
+      </div>
+      <div style="margin-top:8px;font-family:var(--mono);font-size:10px;color:var(--warn);display:none;gap:6px;align-items:flex-start" id="fatigueRisk">
+        <span>&#x26A0;</span><span>Alert fatigue risk detected. User ignored multiple alerts.</span>
+      </div>
+      <button class="dl-btn" onclick="dlReport()">&#x2193; DOWNLOAD SUMMARY REPORT</button>
+    </div>
+
+    <!-- INCIDENT TIMELINE SIDEBAR (shows when actions taken) -->
+    <div class="card tl-card" id="tlCard" style="display:none;animation-delay:.3s">
+      <div class="card-title" style="color:var(--danger)">Incident timeline</div>
+      <div class="tl-list" id="tlList"></div>
+    </div>
+
+    <!-- LIVE APP MONITOR -->
+    <div class="card" style="animation-delay:.3s">
+      <div class="card-title">Live App Monitor</div>
+      <div style="font-family:var(--mono);font-size:9px;color:var(--muted);margin-bottom:8px;padding:5px 8px;background:var(--surface2);border-radius:5px;border:1px solid var(--border);">
+        Requires Flask on port 5000
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px;">
+        <button class="btn" onclick="fetchBackendData()">↻ Refresh</button>
+        <button class="btn" onclick="showRunning()">Running</button>
+        <button class="btn" onclick="showSuspicious()">Suspicious</button>
+        <button class="btn" onclick="showHighRisk()">High Risk</button>
+        <button class="btn" onclick="showReasons()">Why?</button>
+      </div>
+      <div id="backendArea">
+        <div class="tl-item" style="color:var(--muted)">Connecting to backend...</div>
+      </div>
+    </div>
+
+    <!-- SYSTEM HEALTH -->
+    <div class="card" style="animation-delay:.35s">
+      <div class="card-title">SYSTEM HEALTH (LIVE)</div>
+      <div class="sum-grid">
+        <div class="sum-item"><label>CPU</label><span id="cpu" style="color:var(--accent)">--</span></div>
+        <div class="sum-item"><label>RAM</label><span id="ram" style="color:var(--accent)">--</span></div>
+        <div class="sum-item"><label>DISK</label><span id="disk" style="color:var(--accent)">--</span></div>
+        <div class="sum-item"><label>Status</label><span id="sysStatus" style="color:var(--ok)">NORMAL</span></div>
+      </div>
+      <div class="chart-box">
+        <canvas id="sysChart"></canvas>
+      </div>
+    </div>
+
+  </div><!-- /sidebar -->
+
+</main>
+
+<!-- MODALS & POPUPS -->
+<div id="actionPopup">
+  <div class="ap-title" id="apTitle">🔒 ACTION DETECTED</div>
+  <div class="ap-app" id="apApp"></div>
+  <div class="ap-score-change" id="apScore"></div>
+</div>
+
+<div id="bvPopup">
+  <div class="bvp-title" id="bvpTitle">⚠ BEHAVIOR VIOLATION DETECTED</div>
+  <div class="bvp-detail" id="bvpDetail"></div>
+</div>
+
+<div id="popup"></div>
+
+<!-- TIMELINE MODAL -->
+<div class="tl-modal-overlay" id="tlModal">
+  <div class="tl-modal">
+    <div class="tl-modal-header">
+      <h2>📋 SECURITY ACTION HISTORY</h2>
+      <button class="tl-modal-close" onclick="closeTimeline()">✕ CLOSE</button>
+    </div>
+    <div class="tl-modal-stats">
+      <div class="tl-modal-stat"><div class="mval" id="mBlocked" style="color:var(--danger)">0</div><div class="mlbl">Blocked</div></div>
+      <div class="tl-modal-stat"><div class="mval" id="mKilled"  style="color:var(--warn)">0</div><div class="mlbl">Killed</div></div>
+      <div class="tl-modal-stat"><div class="mval" id="mTrusted" style="color:var(--ok)">0</div><div class="mlbl">Trusted</div></div>
+      <div class="tl-modal-stat"><div class="mval" id="mThreat"  style="color:var(--danger)">0</div><div class="mlbl">Threat Score</div></div>
+    </div>
+    <div class="tl-modal-body" id="tlModalBody">
+      <div style="font-family:var(--mono);font-size:11px;color:var(--muted);text-align:center;padding:2rem 0">No actions recorded yet.</div>
+    </div>
+  </div>
+</div>
+
+<!-- PROFILE DETAIL MODAL -->
+<div class="profile-modal-overlay" id="profileModal">
+  <div class="profile-modal">
+    <div class="pm-header">
+      <h2 id="pmTitle">APP PROFILE</h2>
+      <button class="pm-close" onclick="closeProfileModal()">✕ CLOSE</button>
+    </div>
+    <div class="pm-body" id="pmBody"></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+/* ================================================================
+   BLINK FIX SUMMARY
+   Root cause: file was opened via VS Code Live Server (port 5500)
+   not Flask (port 5000). This caused:
+   1. Jinja2 {{ }} tags → JS parse error → page crash loop
+   2. fetch('/get_report') hit port 5500 → 404 → crash → re-render
+
+   All fixes applied:
+   ✅ Zero Jinja2 tags — pure static HTML
+   ✅ FLASK_BASE auto-detects correct port (5000 vs Live Server)
+   ✅ safeFetch() — never throws, never wipes UI on failure
+   ✅ Charts built ONCE, updated with .update('none') — no flicker
+   ✅ backendData never cleared on network error
+   ✅ setEl() / setStyle() targeted updates — no full re-renders
+   ✅ Connection badge + Flask offline notice for clear feedback
+================================================================ */
+
+/* ── AUTO-DETECT FLASK BASE URL ──────────────────────────────── */
+var FLASK_BASE = (function() {
+  var port = window.location.port;
+  /* If already on Flask (5000) or served normally, use same origin */
+  if (port === '5000' || port === '' || port === '80' || port === '443') {
+    return window.location.origin;
+  }
+  /* Live Server / file:// / any other port → try Flask on 5000 */
+  return 'http://' + window.location.hostname + ':5000';
+})();
+
+/* ── GLOBALS ──────────────────────────────────────────────────── */
+var backendData = { running: [], suspicious: [], high_risk: [], profile_summary: {} };
+var _cachedProfiles = {};
+var THREAT = { score: 0, blocked: 0, killed: 0, trusted: 0, history: [], appCounts: {} };
+var BV_COUNT = 0, bvViolationCount = 0, bvHighRiskCount = 0, _lastBVAlertCount = 0;
+var bvPopupTimer = null, apTimer = null, idleTimer = null;
+var _backendOnline = null, _consecutiveFails = 0;
+
+var S = {
+  fatigue: 0, ignored: 0, actions: 0, total: 0, conf: 75,
+  fhist: [0],
+  tlbls: [new Date().toLocaleTimeString('en-IN', {hour12:false})],
+  queue: [],
+  heat: {Low:0, Medium:0, High:0},
+  suppressed: false,
+  ignoreStreak: 0
+};
+
+/* ── SAFE FETCH — never crashes the UI ───────────────────────── */
+function safeFetch(path, opts, onSuccess) {
+  var url = (path.indexOf('http') === 0) ? path : FLASK_BASE + path;
+  fetch(url, opts || {})
+    .then(function(r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    })
+    .then(function(data) {
+      _consecutiveFails = 0;
+      setOnline(true);
+      if (onSuccess) onSuccess(data);
+    })
+    .catch(function() {
+      _consecutiveFails++;
+      if (_consecutiveFails >= 2) setOnline(false);
+    });
+}
+
+function setOnline(online) {
+  if (_backendOnline === online) return;
+  _backendOnline = online;
+  var badge  = document.getElementById('connBadge');
+  var txt    = document.getElementById('connText');
+  var notice = document.getElementById('flaskNotice');
+  if (online) {
+    badge.classList.remove('offline');
+    txt.textContent = 'BACKEND LIVE';
+    notice.classList.remove('show');
+  } else {
+    badge.classList.add('offline');
+    txt.textContent = 'BACKEND OFFLINE';
+    notice.classList.add('show');
+  }
+}
+
+/* ── HELPERS ─────────────────────────────────────────────────── */
+function setEl(id, v)      { var e = document.getElementById(id); if(e) e.textContent = v; }
+function setHTML(id, v)    { var e = document.getElementById(id); if(e) e.innerHTML   = v; }
+function setStyle(id, p, v){ var e = document.getElementById(id); if(e) e.style[p]    = v; }
+function colOf(s) { return s>=15?'var(--danger)':s>=8?'var(--warn)':'var(--accent)'; }
+function hexOf(s) { return s>=15?'#ff4757':s>=8?'#ffa502':'#00e5ff'; }
+function lvlOf(s) { return s>=15?'HIGH':s>=8?'MEDIUM':'LOW'; }
+function clsOf(l) { return l==='HIGH'?'high':l==='MEDIUM'?'medium':'low'; }
+function confOf(p){ return p==='HIGH'?95:75; }
+
+/* ── CLOCK ───────────────────────────────────────────────────── */
+function tick() {
+  setEl('htime', new Date().toLocaleTimeString('en-IN', {hour12:false}));
+}
+tick(); setInterval(tick, 1000);
+
+/* ── ALERT SYSTEM ────────────────────────────────────────────── */
+var ALERTS = [
+  {msg:'Multiple login failures',       pri:'MEDIUM', desc:'Repeated failed authentication attempts'},
+  {msg:'Firewall rule modified',         pri:'MEDIUM', desc:'Outbound rule changed by process'},
+  {msg:'System update available',        pri:'LOW',    desc:'Pending OS security update'},
+  {msg:'Malware detected',               pri:'HIGH',   desc:'Abnormal file execution detected'},
+  {msg:'Antivirus outdated',             pri:'MEDIUM', desc:'Signature database outdated'},
+  {msg:'Unauthorized admin access',      pri:'HIGH',   desc:'Privilege escalation attempt'},
+  {msg:'Brute-force attack detected',    pri:'HIGH',   desc:'SSH brute force pattern identified'},
+  {msg:'Bluetooth device connected',     pri:'LOW',    desc:'New Bluetooth peripheral'},
+  {msg:'Password will expire in 7 days', pri:'LOW',    desc:'User account password expiry warning'},
+];
+var aIdx = 0, currentAlert = null, highAlertActive = false;
+
+function renderAlert(a) {
+  var cls = a.pri==='HIGH'?'h':a.pri==='MEDIUM'?'m':'l';
+  var ba  = a.pri==='HIGH'?'H':a.pri==='MEDIUM'?'M':'L';
+  var btns = (a.pri === 'HIGH')
+    ? '<button class="btn ack-high" onclick="doAlert(\'ack\')">Acknowledge</button>'
+    : '<button class="btn" onclick="doAlert(\'ignore\')">Ignore</button>' +
+      '<button class="btn" onclick="doAlert(\'snooze\')">Snooze 10s</button>' +
+      '<button class="btn ack" onclick="doAlert(\'ack\')">Acknowledge</button>';
+  setHTML('alertArea',
+    '<div class="alert-pop '+cls+'">' +
+    '<div class="a-head"><div class="a-title">'+a.msg+'</div>' +
+    '<div class="a-badge '+ba+'">'+a.pri+'</div></div>' +
+    '<div class="a-desc">&#x24D8; '+a.desc+'</div>' +
+    '<div class="a-actions">'+btns+'</div></div>');
+}
+
+function showAlert() {
+  if (highAlertActive) return;
+  var a = ALERTS[aIdx % ALERTS.length]; aIdx++;
+  currentAlert = a; S.conf = confOf(a.pri);
+  if (a.pri === 'HIGH') highAlertActive = true;
+  renderAlert(a); refreshUI();
+}
+
+function doAlert(act) {
+  var cur = currentAlert; if (!cur) return;
+  var k = cur.pri.charAt(0) + cur.pri.slice(1).toLowerCase();
+  if (act === 'ignore') {
+    S.total++; S.fatigue += 3; S.ignored++; S.ignoreStreak++;
+    S.queue.unshift({msg:cur.msg, pri:cur.pri, act:'IGNORED'});
+    S.heat[k] = (S.heat[k]||0) + 1;
+  } else if (act === 'ack') {
+    S.total++; S.fatigue -= 1; S.actions++; S.ignoreStreak = 0;
+    S.queue.unshift({msg:cur.msg, pri:cur.pri, act:'TAKEN'});
+    S.heat[k] = Math.max(0, (S.heat[k]||0) - 1);
+    if (cur.pri === 'HIGH') highAlertActive = false;
+  } else if (act === 'snooze') {
+    S.queue.unshift({msg:cur.msg+' (snoozed)', pri:cur.pri, act:'SNOOZED'});
+    S.queue = S.queue.slice(0, 5);
+    refreshUI(); showAlert(); resetIdleTimer();
+    var sa = cur;
+    setTimeout(function() {
+      if (!highAlertActive) { currentAlert = sa; S.conf = confOf(sa.pri); renderAlert(sa); refreshUI(); }
+    }, 10000);
+    return;
+  }
+  S.fatigue = Math.max(0, parseFloat(S.fatigue.toFixed(2)));
+  S.queue = S.queue.slice(0, 5);
+  var t = new Date().toLocaleTimeString('en-IN', {hour12:false});
+  S.fhist.push(S.fatigue); S.tlbls.push(t);
+  if (S.fhist.length > 16) { S.fhist.shift(); S.tlbls.shift(); }
+  refreshUI(); updateCharts();
+  safeFetch('/respond/' + encodeURIComponent(cur.msg) + '/' + act);
+  resetIdleTimer();
+  setTimeout(showAlert, 500);
+}
+
+/* ── REFRESH UI — targeted element updates, no full re-renders ── */
+function refreshUI() {
+  var lv  = lvlOf(S.fatigue);
+  var col = colOf(S.fatigue);
+  var pct = Math.min((S.fatigue / 20) * 100, 100);
+  var ign = S.total > 0 ? Math.round((S.ignored / S.total) * 100) : 0;
+
+  setEl('sTotal', S.total);
+  setEl('sIgnPct', ign + '%');
+  setEl('sIgnSub', S.ignored + ' alerts ignored');
+  setEl('sActions', S.actions);
+  setEl('sConf', S.conf + '%');
+  setEl('sConfSub', S.conf === 95 ? 'HIGH RISK — Confidence 95%' : 'Signature verified');
+
+  setEl('scoreNum', S.fatigue.toFixed(1));
+  setStyle('scoreNum', 'color', col);
+  setStyle('fbFill', 'width', pct + '%');
+  setStyle('fbFill', 'background', col);
+  setEl('fbLabel', S.fatigue.toFixed(1) + ' / 20');
+
+  var cCol = S.conf === 95 ? '#ff4757' : '#00e5ff';
+  setStyle('confFill', 'width', S.conf + '%');
+  setStyle('confFill', 'background', cCol);
+  setEl('confDisp', S.conf + '%');
+  setStyle('confDisp', 'color', cCol);
+
+  var lc = document.getElementById('lvlChip');
+  if (lc) { lc.className = 'chip ' + clsOf(lv); lc.textContent = lv; }
+
+  var ac = document.getElementById('attChip');
+  var attMap = {
+    LOW:    ['good',   '● USER ATTENTION: GOOD'],
+    MEDIUM: ['medium', '● USER ATTENTION: FAIR'],
+    HIGH:   ['high',   '● USER ATTENTION: POOR']
+  };
+  if (ac) { ac.className = 'chip ' + attMap[lv][0]; ac.textContent = attMap[lv][1]; }
+
+  setEl('sumIgn', S.ignored);
+  setEl('sumAct', S.actions);
+  setEl('sumLvl', lv); setStyle('sumLvl', 'color', col);
+
+  var ano  = S.ignoreStreak >= 3 ? 'FATIGUE ANOMALY' : 'NORMAL';
+  var anoC = S.ignoreStreak >= 3 ? 'var(--danger)' : 'var(--ok)';
+  setEl('sumAno', ano); setStyle('sumAno', 'color', anoC);
+  setEl('stAno',  ano); setStyle('stAno',  'color', anoC);
+
+  setEl('stTotal', S.total);
+  setEl('stIgn',   S.ignored);
+  setEl('stAct',   S.actions);
+
+  S.suppressed = S.fatigue >= 10;
+  document.getElementById('suppBanner').style.display  = S.suppressed ? 'flex' : 'none';
+  document.getElementById('fatigueRisk').style.display = S.ignoreStreak >= 3 ? 'flex' : 'none';
+  document.getElementById('warnBanner').style.display  = S.heat.Low > 2 ? 'flex' : 'none';
+
+  /* history list */
+  var hl = document.getElementById('histList');
+  var hh = '';
+  S.queue.forEach(function(q) {
+    var pc  = q.pri==='HIGH' ? 'var(--danger)' : q.pri==='MEDIUM' ? 'var(--warn)' : 'var(--accent)';
+    var ac2 = q.act==='IGNORED' ? 'ig' : q.act==='SNOOZED' ? 'sn' : 'tk';
+    var at2 = q.act==='IGNORED' ? 'IGNORED' : q.act==='SNOOZED' ? 'SNOOZED' : 'TAKEN';
+    hh += '<div class="hist-item">' +
+          '<div class="h-dot" style="background:'+pc+'"></div>' +
+          '<div class="h-msg">'+q.msg+'</div>' +
+          '<div class="h-act '+ac2+'">'+at2+'</div></div>';
+  });
+  if (hl && hl.innerHTML !== hh) hl.innerHTML = hh;
+}
+
+/* ── THREAT UI ───────────────────────────────────────────────── */
+function updateThreatUI() {
+  var sc  = Math.min(THREAT.score, 100);
+  var col = sc>=70?'#ff4757':sc>=40?'#ffa502':sc>=20?'#a78bfa':'#2ed573';
+  var lvl = sc>=70?'CRITICAL':sc>=40?'HIGH':sc>=20?'ELEVATED':'SAFE';
+  var cc  = sc>=70?'high':sc>=40?'high':sc>=20?'medium':'low';
+
+  setEl('threatNum', sc);
+  setStyle('threatBar', 'width', sc + '%');
+  setStyle('threatBar', 'background', col);
+  setHTML('threatChip', '<span class="chip '+cc+'" style="font-size:9px;padding:2px 8px;">'+lvl+'</span>');
+  setEl('asBlocked', THREAT.blocked); setEl('mBlocked', THREAT.blocked);
+  setEl('asKilled',  THREAT.killed);  setEl('mKilled',  THREAT.killed);
+  setEl('asTrusted', THREAT.trusted); setEl('mTrusted', THREAT.trusted);
+  setEl('mThreat', sc);
+
+  var body   = document.body;
+  var banner = document.getElementById('criticalBanner');
+  if (sc >= 70) { body.classList.add('critical-mode');    banner.style.display = 'block'; }
+  else          { body.classList.remove('critical-mode'); banner.style.display = 'none';  }
+}
+
+function loadThreatHistory() {
+  safeFetch('/get_timeline', null, function(data) {
+    if (!data) return;
+    THREAT.history   = data.history   || [];
+    THREAT.blocked   = data.blocked   || 0;
+    THREAT.killed    = data.killed    || 0;
+    THREAT.trusted   = data.trusted   || 0;
+    THREAT.score     = data.score     || 0;
+    THREAT.appCounts = data.appCounts || {};
+    updateThreatUI();
+  });
+}
+
+/* ── CHARTS — created ONCE, updated in-place ─────────────────── */
+var FC = null, HC = null, SC = null;
+var sysData = { cpu:[], ram:[], disk:[], labels:[] };
+
+function buildCharts() {
+  var mono = "'Space Mono',monospace";
+  var tip  = {
+    backgroundColor:'#0f1117', borderColor:'rgba(255,255,255,.14)', borderWidth:1,
+    titleColor:'#6b7280', bodyColor:'#e8eaf0',
+    titleFont:{family:mono,size:10}, bodyFont:{family:mono,size:12}
+  };
+
+  FC = new Chart(document.getElementById('fatigueChart').getContext('2d'), {
+    type: 'line',
+    data: { labels: S.tlbls, datasets: [{
+      label:'Fatigue Score', data: S.fhist,
+      borderColor:'#00e5ff', backgroundColor:'rgba(0,229,255,.07)',
+      borderWidth:2, pointBackgroundColor:'#ff4757', pointBorderColor:'#0a0c10',
+      pointBorderWidth:2, pointRadius:5, pointHoverRadius:7, tension:.4, fill:true
+    }]},
+    options: {
+      responsive:true, maintainAspectRatio:false, animation:{duration:300},
+      plugins:{legend:{display:false}, tooltip:tip},
+      scales:{
+        x:{ticks:{color:'#6b7280',font:{family:mono,size:9},maxTicksLimit:6},grid:{color:'rgba(255,255,255,.04)'},border:{color:'rgba(255,255,255,.07)'}},
+        y:{min:0,suggestedMax:20,ticks:{color:'#6b7280',font:{family:mono,size:10},stepSize:5},grid:{color:'rgba(255,255,255,.04)'},border:{color:'rgba(255,255,255,.07)'}}
+      }
+    }
+  });
+
+  HC = new Chart(document.getElementById('heatChart').getContext('2d'), {
+    type:'bar',
+    data:{ labels:['Low','Medium','High'], datasets:[{
+      label:'Alert Count', data:[0,0,0],
+      backgroundColor:['rgba(0,229,255,.25)','rgba(255,165,2,.4)','rgba(255,71,87,.4)'],
+      borderColor:['rgba(0,229,255,.8)','rgba(255,165,2,.9)','rgba(255,71,87,.9)'],
+      borderWidth:1, borderRadius:6, borderSkipped:false
+    }]},
+    options:{
+      responsive:true, maintainAspectRatio:false, animation:{duration:400,easing:'easeInOutQuart'},
+      plugins:{legend:{display:false}, tooltip:tip},
+      scales:{
+        x:{ticks:{color:'#6b7280',font:{family:mono,size:11}},grid:{display:false},border:{color:'rgba(255,255,255,.07)'}},
+        y:{min:0,ticks:{color:'#6b7280',font:{family:mono,size:10},stepSize:1,precision:0},grid:{color:'rgba(255,255,255,.04)'},border:{color:'rgba(255,255,255,.07)'}}
+      }
+    }
+  });
+
+  SC = new Chart(document.getElementById('sysChart').getContext('2d'), {
+    type:'line',
+    data:{ labels:[], datasets:[
+      {label:'CPU',  data:[], borderColor:'#ff4757', borderWidth:2, tension:.4, pointRadius:0},
+      {label:'RAM',  data:[], borderColor:'#00e5ff', borderWidth:2, tension:.4, pointRadius:0},
+      {label:'DISK', data:[], borderColor:'#2ed573', borderWidth:2, tension:.4, pointRadius:0}
+    ]},
+    options:{
+      responsive:true, maintainAspectRatio:false, animation:{duration:200},
+      plugins:{legend:{display:false}},
+      scales:{
+        x:{ticks:{color:'#6b7280',font:{family:mono,size:9}},grid:{color:'rgba(255,255,255,.04)'}},
+        y:{min:0,max:100,ticks:{color:'#6b7280'},grid:{color:'rgba(255,255,255,.04)'}}
+      }
+    }
+  });
+}
+
+function updateCharts() {
+  if (!FC || !HC) return;
+  FC.data.labels = S.tlbls;
+  FC.data.datasets[0].data = S.fhist;
+  FC.data.datasets[0].borderColor = hexOf(S.fatigue);
+  FC.data.datasets[0].backgroundColor = S.fatigue>=15?'rgba(255,71,87,.07)':S.fatigue>=8?'rgba(255,165,2,.07)':'rgba(0,229,255,.07)';
+  FC.options.scales.y.suggestedMax = Math.max(20, Math.ceil(S.fatigue) + 4);
+  FC.update('none'); /* no animation = no flicker */
+  HC.data.datasets[0].data = [S.heat.Low, S.heat.Medium, S.heat.High];
+  HC.update();
+}
+
+/* Passive fatigue decay — only touches specific elements */
+setInterval(function() {
+  if (S.fatigue > 0) {
+    S.fatigue = Math.max(parseFloat((S.fatigue - 0.05).toFixed(2)), 0);
+    setEl('scoreNum', S.fatigue.toFixed(1));
+    setStyle('scoreNum', 'color', colOf(S.fatigue));
+    setStyle('fbFill', 'width', Math.min((S.fatigue/20)*100, 100) + '%');
+    setStyle('fbFill', 'background', colOf(S.fatigue));
+    setEl('fbLabel', S.fatigue.toFixed(1) + ' / 20');
+    S.suppressed = S.fatigue >= 10;
+    document.getElementById('suppBanner').style.display = S.suppressed ? 'flex' : 'none';
+    var lv = lvlOf(S.fatigue);
+    var lc = document.getElementById('lvlChip');
+    if (lc) { lc.className = 'chip ' + clsOf(lv); lc.textContent = lv; }
+    setEl('sumLvl', lv); setStyle('sumLvl', 'color', colOf(S.fatigue));
+  }
+}, 1000);
+
+/* ── IDLE TIMER ──────────────────────────────────────────────── */
+function resetIdleTimer() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(function() { if (!highAlertActive) showAlert(); }, 20000);
+}
+resetIdleTimer();
+
+/* ── BACKEND DATA ────────────────────────────────────────────── */
+function fetchBackendData() {
+  safeFetch('/get_report', null, function(data) {
+    if (!data) return;
+    /* Never clear existing data — only update if new data received */
+    if (data.running)    backendData.running    = data.running;
+    if (data.suspicious) backendData.suspicious = data.suspicious;
+    if (data.high_risk)  backendData.high_risk  = data.high_risk;
+    if (data.profile_summary && Object.keys(data.profile_summary).length > 0) {
+      _cachedProfiles = Object.assign({}, _cachedProfiles, data.profile_summary);
+      renderProfileCards(_cachedProfiles);
+    }
+    updateBackendUI(backendData);
+  });
+  /* On failure: safeFetch handles it silently — UI stays as-is */
+}
+
+function updateBackendUI(data) {
+  var area = document.getElementById('backendArea');
+  if (!area) return;
+  function actionBtns(app) {
+    var s = app.replace(/'/g, "\\'");
+    return '<div style="display:flex;gap:4px;margin-top:5px">' +
+      '<button class="btn ack" style="padding:4px 8px;font-size:9px" onclick="actionApp(\''+s+'\',\'trust\')">✅ Trust</button>' +
+      '<button class="btn" style="padding:4px 8px;font-size:9px" onclick="actionApp(\''+s+'\',\'kill\')">💀 Kill</button>' +
+      '<button class="btn" style="padding:4px 8px;font-size:9px;color:var(--danger);border-color:rgba(255,71,87,.3)" onclick="actionApp(\''+s+'\',\'block\')">🚫 Block</button>' +
+    '</div>';
+  }
+  var h = '';
+  var running    = data.running    || [];
+  var suspicious = data.suspicious || [];
+  var high_risk  = data.high_risk  || [];
+
+  h += '<div style="margin-bottom:9px">';
+  h += '<div style="font-family:var(--mono);font-size:9px;color:var(--accent);letter-spacing:.12em;text-transform:uppercase;margin-bottom:4px">RUNNING ('+running.length+')</div>';
+  if (!running.length) { h += '<div class="tl-item" style="color:var(--muted)">No apps detected</div>'; }
+  else { running.slice(0,6).forEach(function(app){ h += '<div class="tl-item" style="color:var(--accent)">'+app+actionBtns(app)+'</div>'; }); }
+  h += '</div>';
+
+  h += '<div style="margin-bottom:9px">';
+  h += '<div style="font-family:var(--mono);font-size:9px;color:var(--warn);letter-spacing:.12em;text-transform:uppercase;margin-bottom:4px">SUSPICIOUS ('+suspicious.length+')</div>';
+  if (!suspicious.length) { h += '<div class="tl-item" style="color:var(--muted)">None</div>'; }
+  else { suspicious.slice(0,5).forEach(function(obj){ h += '<div class="tl-item" style="color:var(--warn)">'+(obj.app||'?')+' <span style="color:var(--muted);font-size:9px">('+Math.round(obj.severity||0)+'%)</span>'+actionBtns(obj.app||'')+'</div>'; }); }
+  h += '</div>';
+
+  h += '<div>';
+  h += '<div style="font-family:var(--mono);font-size:9px;color:var(--danger);letter-spacing:.12em;text-transform:uppercase;margin-bottom:4px">HIGH RISK ('+high_risk.length+')</div>';
+  if (!high_risk.length) { h += '<div class="tl-item" style="color:var(--muted)">None</div>'; }
+  else { high_risk.slice(0,5).forEach(function(obj){ h += '<div class="tl-item" style="color:var(--danger)">'+(obj.app||'?')+' <span style="color:var(--muted);font-size:9px">('+Math.round(obj.severity||0)+'%)</span>'+actionBtns(obj.app||'')+'</div>'; }); }
+  h += '</div>';
+
+  area.innerHTML = h;
+}
+
+function showRunning()    { var h=''; (backendData.running||[]).forEach(function(a){h+='<div class="tl-item">'+a+'</div>';}); setHTML('backendArea',h||'<div class="tl-item" style="color:var(--muted)">None</div>'); }
+function showSuspicious() { var h=''; (backendData.suspicious||[]).forEach(function(o){h+='<div class="tl-item" style="color:var(--warn)">'+(o.app||'?')+'</div>';}); setHTML('backendArea',h||'<div class="tl-item" style="color:var(--muted)">None</div>'); }
+function showHighRisk()   { var h=''; (backendData.high_risk||[]).forEach(function(o){h+='<div class="tl-item" style="color:var(--danger)">'+(o.app||'?')+'</div>';}); setHTML('backendArea',h||'<div class="tl-item" style="color:var(--muted)">None</div>'); }
+function showReasons() {
+  var h = '';
+  (backendData.suspicious||[]).forEach(function(obj){ h+='<div class="tl-item" style="color:var(--warn)">'+(obj.app||'?')+'<br>'+(obj.reasons||[]).map(function(r){return '➤ '+r;}).join('<br>')+'</div>'; });
+  (backendData.high_risk||[]).forEach(function(obj){  h+='<div class="tl-item" style="color:var(--danger)">'+(obj.app||'?')+'<br>'+(obj.reasons||[]).map(function(r){return '➤ '+r;}).join('<br>')+'</div>'; });
+  setHTML('backendArea', h || '<div class="tl-item" style="color:var(--muted)">No classification data</div>');
+}
+
+/* ── SYSTEM STATS ─────────────────────────────────────────────── */
+function fetchSystem() {
+  safeFetch('/system_stats', null, function(data) {
+    if (!data) return;
+    sysData.cpu.push(Number(data.cpu)||0);
+    sysData.ram.push(Number(data.ram)||0);
+    sysData.disk.push(Number(data.disk)||0);
+    sysData.labels.push(new Date().toLocaleTimeString('en-IN',{hour12:false}));
+    if (sysData.cpu.length > 15) {
+      sysData.cpu.shift(); sysData.ram.shift(); sysData.disk.shift(); sysData.labels.shift();
+    }
+    if (SC) {
+      SC.data.labels = sysData.labels;
+      SC.data.datasets[0].data = sysData.cpu;
+      SC.data.datasets[1].data = sysData.ram;
+      SC.data.datasets[2].data = sysData.disk;
+      SC.update('none');
+    }
+    setEl('cpu',  data.cpu  + '%');
+    setEl('ram',  data.ram  + '%');
+    setEl('disk', data.disk + '%');
+    var hi = data.cpu > 80 || data.ram > 80;
+    setEl('sysStatus', hi ? 'HIGH LOAD' : 'NORMAL');
+    setStyle('sysStatus', 'color', hi ? 'var(--danger)' : 'var(--ok)');
+  });
+}
+
+/* ── BEHAVIOR ALERTS ─────────────────────────────────────────── */
+function fetchBehaviorAlerts() {
+  safeFetch('/get_behavior_alerts', null, function(data) {
+    if (!data || !data.alerts) return;
+    BV_COUNT = data.total || 0;
+    renderBehaviorAlerts(data.alerts);
+    updateBVSidebar(BV_COUNT);
+  });
+}
+
+function classifyViolation(text) {
+  var t = (text||'').toLowerCase();
+  if (t.indexOf('cpu')    > -1) return 'cpu';
+  if (t.indexOf('mem')    > -1) return 'mem';
+  if (t.indexOf('time')   > -1) return 'time';
+  if (t.indexOf('thread') > -1) return 'thread';
+  return 'general';
+}
+
+function renderBehaviorAlerts(alerts) {
+  var list    = document.getElementById('bvList');
+  var countEl = document.getElementById('bvCount');
+  var statusEl= document.getElementById('bvSystemStatus');
+
+  if (!alerts || !alerts.length) {
+    list.innerHTML = '<div class="bv-empty">No behavior violations detected.<br>System is within normal behavioral baselines.</div>';
+    if (countEl) countEl.textContent = '0 violations';
+    setEl('bvStatTotal','0'); setEl('bvStatHigh','0'); setEl('bvStatLast','--');
+    document.getElementById('bvLastActivity').innerHTML = 'No recent activity';
+    statusEl.className = 'bv-system-status';
+    statusEl.innerHTML = '🟢 SYSTEM STATUS: STABLE &nbsp;|&nbsp; Monitoring behavior patterns...';
+    return;
+  }
+
+  var highCount = 0;
+  alerts.forEach(function(a) { if ((a.severity||0) > 70) highCount++; });
+
+  bvViolationCount = alerts.length; bvHighRiskCount = highCount;
+  setEl('bvStatTotal', alerts.length);
+  setEl('bvStatHigh',  highCount);
+  setEl('bvStatLast',  alerts[alerts.length-1].time || '--');
+  if (countEl) countEl.textContent = alerts.length + ' violation' + (alerts.length !== 1 ? 's' : '');
+
+  if (highCount > 0) {
+    statusEl.className = 'bv-system-status danger';
+    statusEl.innerHTML = '🔴 SYSTEM STATUS: THREAT DETECTED &nbsp;|&nbsp; '+highCount+' HIGH-RISK violation(s) active';
+  } else {
+    statusEl.className = 'bv-system-status warn';
+    statusEl.innerHTML = '🟡 SYSTEM STATUS: MONITORING &nbsp;|&nbsp; '+alerts.length+' violation(s) under review';
+  }
+
+  if (alerts.length > _lastBVAlertCount) {
+    showBVPopup(alerts[alerts.length-1]);
+    updateBVLastActivity(alerts[alerts.length-1]);
+  }
+  _lastBVAlertCount = alerts.length;
+
+  var html = '';
+  alerts.slice().reverse().forEach(function(a, idx) {
+    var vtype  = classifyViolation(a.violation||'');
+    var isTime = (vtype === 'time');
+    var delay  = Math.min(idx * 30, 300);
+    var sev    = a.severity || 0;
+    var sc     = sev>70?'#ff4757':sev>40?'#ffa502':'#6b7280';
+    html +=
+      '<div class="bv-item'+(isTime?' time-anomaly':'')+'" style="animation-delay:'+delay+'ms">' +
+        '<div class="bv-head">' +
+          '<span class="bv-app">'+(a.app||'?')+'</span>' +
+          '<span class="bv-badge '+vtype+'">'+vtype.toUpperCase()+'</span>' +
+          '<span class="bv-time">'+(a.time||'')+'</span>' +
+        '</div>' +
+        '<div class="bv-detail">'+(a.violation||'').replace('⚠ Behavior violation: ','')+'</div>' +
+        (sev > 0
+          ? '<div style="font-family:var(--mono);font-size:9px;margin-top:4px;color:'+sc+'">Severity: '+sev+'%</div>' +
+            '<div class="bv-severity-track"><div class="bv-severity-bar" style="width:'+Math.min(sev,100)+'%;background:'+sc+'"></div></div>'
+          : '') +
+      '</div>';
+  });
+  list.innerHTML = html;
+}
+
+function updateBVLastActivity(alert) {
+  if (!alert) return;
+  var el = document.getElementById('bvLastActivity');
+  el.innerHTML = '📍 Last: <span>'+(alert.app||'')+'</span> → ' +
+    (alert.violation||'').replace('⚠ Behavior violation: ','').substring(0,60) +
+    (alert.time ? ' &nbsp;<b style="color:var(--muted)">'+alert.time+'</b>' : '');
+}
+
+function updateBVSidebar(total) {
+  setEl('sBVCount', total); setEl('stBV', total);
+  var sub = document.getElementById('sBVSub');
+  if (sub) sub.textContent = total===0 ? 'No violations detected' : total<5 ? 'Monitor closely' : '⚠ Elevated violation activity';
+  setStyle('sBVCount', 'color', total>5?'var(--danger)':total>0?'var(--warn)':'var(--teal)');
+}
+
+function showBVPopup(alert) {
+  var pop  = document.getElementById('bvPopup');
+  var vt   = classifyViolation(alert.violation||'');
+  var isT  = (vt === 'time');
+  pop.className = isT ? 'time-type' : '';
+  setEl('bvpTitle', isT ? '🕐 TIME ANOMALY DETECTED' : '⚠ BEHAVIOR VIOLATION DETECTED');
+  setHTML('bvpDetail', '<strong>'+(alert.app||'')+'</strong><br>'+(alert.violation||'').replace('⚠ Behavior violation: ',''));
+  pop.style.display = 'block';
+  clearTimeout(bvPopupTimer);
+  bvPopupTimer = setTimeout(function() { pop.style.display='none'; }, 5000);
+}
+
+/* ── SCANNING TEXT LOOP ──────────────────────────────────────── */
+var scanningLines = [
+  'Scanning system behavior...', 'Analyzing CPU patterns...',
+  'Tracking behavioral anomalies...', 'Monitoring active processes...',
+  'Checking memory baselines...', 'Profiling thread activity...',
+  'Detecting time anomalies...', 'Comparing against known signatures...',
+];
+setInterval(function() {
+  var el = document.getElementById('bvScanningText'); if (!el) return;
+  el.style.opacity = '0';
+  setTimeout(function() {
+    el.textContent = scanningLines[Math.floor(Math.random() * scanningLines.length)];
+    el.style.transition = 'opacity 0.4s'; el.style.opacity = '1';
+  }, 200);
+}, 2500);
+
+/* ── DEMO THREAT BUTTON ──────────────────────────────────────── */
+function triggerBVDemo() {
+  var demoApps    = ['malware.exe','cryptominer.exe','unknown_proc.exe','payload32.exe','backdoor.exe'];
+  var demoReasons = [
+    'CPU spike: current 94.2% vs avg 5.1% (+1747% above normal)',
+    'Memory surge: 1820 MB vs avg 128 MB',
+    'Thread explosion: 312 threads vs avg 8',
+    'Time anomaly: active at 03:xx (normally 09:00–22:00)',
+    'ML anomaly detected (IsolationForest)',
+  ];
+  var app2   = demoApps[Math.floor(Math.random()*demoApps.length)];
+  var reason = demoReasons[Math.floor(Math.random()*demoReasons.length)];
+  var sev    = Math.floor(Math.random()*40) + 60;
+  var now    = new Date().toLocaleTimeString('en-IN', {hour12:false});
+  var sc     = sev > 70 ? '#ff4757' : '#ffa502';
+  var vt     = classifyViolation(reason);
+  var fakeAlert = { app:app2, violation:'⚠ Behavior violation: '+reason, time:now, severity:sev };
+
+  var list = document.getElementById('bvList');
+  var old  = list.querySelector('.bv-empty'); if (old) old.remove();
+
+  var card = document.createElement('div');
+  card.className = 'bv-item';
+  card.innerHTML =
+    '<div class="bv-head">' +
+      '<span class="bv-app">'+app2+'</span>' +
+      '<span class="bv-badge '+vt+'">'+vt.toUpperCase()+'</span>' +
+      '<span class="bv-time">'+now+'</span>' +
+    '</div>' +
+    '<div class="bv-detail">'+reason+'</div>' +
+    '<div style="font-family:var(--mono);font-size:9px;margin-top:4px;color:'+sc+'">Severity: '+sev+'%</div>' +
+    '<div class="bv-severity-track"><div class="bv-severity-bar" style="width:'+sev+'%;background:'+sc+'"></div></div>';
+  list.prepend(card);
+
+  bvViolationCount++; if (sev > 70) bvHighRiskCount++;
+  setEl('bvStatTotal', bvViolationCount);
+  setEl('bvStatHigh',  bvHighRiskCount);
+  setEl('bvStatLast',  now);
+  setEl('bvCount', bvViolationCount+' violation'+(bvViolationCount!==1?'s':''));
+
+  var statusEl = document.getElementById('bvSystemStatus');
+  statusEl.className = 'bv-system-status danger';
+  statusEl.innerHTML = '🔴 SYSTEM STATUS: THREAT DETECTED &nbsp;|&nbsp; '+bvHighRiskCount+' HIGH-RISK violation(s) active';
+
+  updateBVLastActivity(fakeAlert);
+  updateBVSidebar(bvViolationCount);
+  showBVPopup(fakeAlert);
+}
+
+/* ── BEHAVIOR PROFILING ──────────────────────────────────────── */
+function fetchProfiles() {
+  safeFetch('/get_profiles', null, function(data) {
+    if (!data || !data.profiles) return;
+    _cachedProfiles = data.profiles;
+    renderProfileCards(data.profiles);
+  });
+}
+
+function renderProfileCards(profiles) {
+  var grid = document.getElementById('bpGrid');
+  var keys = Object.keys(profiles).filter(function(k) { return profiles[k] && profiles[k].seen_count >= 5; });
+  if (!keys.length) {
+    grid.innerHTML = '<div class="bp-empty">Waiting for behavioral data...<br><span style="font-size:9px;opacity:.6">Profiles build after ≥10 samples</span></div>';
+    return;
+  }
+  var html = '';
+  keys.forEach(function(key) {
+    var p      = profiles[key];
+    var cpuPct = Math.min((p.avg_cpu / 100) * 100, 100);
+    var memPct = Math.min((p.avg_mem / 2000) * 100, 100);
+    var cpuCol = p.avg_cpu>50?'#ff4757':p.avg_cpu>20?'#ffa502':'#00e5ff';
+    var memCol = p.avg_mem>1000?'#ff4757':p.avg_mem>400?'#ffa502':'#2ed573';
+    var tMin   = (p.typical_hours_min!=null) ? p.typical_hours_min : '?';
+    var tMax   = (p.typical_hours_max!=null) ? p.typical_hours_max : '?';
+    var hoursLabel = (tMin!=='?'&&tMax!=='?')
+      ? String(tMin).padStart(2,'0')+':00 – '+String(tMax).padStart(2,'0')+':00'
+      : 'Building…';
+    html +=
+      '<div class="bp-card" onclick="openProfileModal(\''+key.replace(/'/g,"\\'")+'\''+')" title="Click for full profile">' +
+        '<div class="bp-app-name">'+key+'</div>' +
+        '<div class="bp-row"><span class="bp-lbl">AVG CPU</span><span class="bp-val" style="color:'+cpuCol+'">'+p.avg_cpu+'%</span></div>' +
+        '<div class="bp-bar-wrap"><div class="bp-bar" style="width:'+cpuPct+'%;background:'+cpuCol+'"></div></div>' +
+        '<div class="bp-row"><span class="bp-lbl">AVG RAM</span><span class="bp-val" style="color:'+memCol+'">'+p.avg_mem+' MB</span></div>' +
+        '<div class="bp-bar-wrap"><div class="bp-bar" style="width:'+memPct+'%;background:'+memCol+'"></div></div>' +
+        '<div class="bp-row" style="margin-top:4px"><span class="bp-lbl">SEEN</span><span class="bp-val" style="color:var(--muted)">'+p.seen_count+'x</span></div>' +
+        '<div class="bp-hours">🕐 '+hoursLabel+'</div>' +
+      '</div>';
+  });
+  grid.innerHTML = html;
+}
+
+/* ── PROFILE DETAIL MODAL ────────────────────────────────────── */
+function openProfileModal(appKey) {
+  var p = _cachedProfiles[appKey];
+  if (!p) {
+    safeFetch('/get_profile/'+encodeURIComponent(appKey), null, function(d) {
+      if (d && d.profile) { _cachedProfiles[appKey]=d.profile; openProfileModal(appKey); }
+    });
+    return;
+  }
+  setEl('pmTitle', '🧠 PROFILE: '+appKey.toUpperCase());
+  var cpuCol  = p.avg_cpu>50?'var(--danger)':p.avg_cpu>20?'var(--warn)':'var(--accent)';
+  var memCol  = p.avg_mem>1000?'var(--danger)':p.avg_mem>400?'var(--warn)':'var(--ok)';
+  var tMin = (p.typical_hours_min!=null) ? String(p.typical_hours_min).padStart(2,'0')+':00' : 'Building…';
+  var tMax = (p.typical_hours_max!=null) ? String(p.typical_hours_max).padStart(2,'0')+':00' : 'Building…';
+  setHTML('pmBody',
+    '<div class="pm-stat-grid">' +
+      '<div class="pm-stat"><span class="pv" style="color:'+cpuCol+'">'+p.avg_cpu+'%</span><span class="pl">Avg CPU</span></div>' +
+      '<div class="pm-stat"><span class="pv" style="color:'+memCol+'">'+p.avg_mem+' MB</span><span class="pl">Avg RAM</span></div>' +
+      '<div class="pm-stat"><span class="pv" style="color:var(--teal)">'+p.avg_threads+'</span><span class="pl">Avg Threads</span></div>' +
+    '</div>' +
+    '<div class="pm-section">CPU Profile</div>' +
+    '<div class="pm-bar-row"><div class="pm-bar-lbl">Average</div><div class="pm-bar-wrap"><div class="pm-bar" style="width:'+Math.min((p.avg_cpu/100)*100,100)+'%;background:'+cpuCol+'"></div></div><div class="pm-bar-val" style="color:'+cpuCol+'">'+p.avg_cpu+'%</div></div>' +
+    '<div class="pm-bar-row"><div class="pm-bar-lbl">Peak</div><div class="pm-bar-wrap"><div class="pm-bar" style="width:'+Math.min((p.peak_cpu/100)*100,100)+'%;background:var(--danger)"></div></div><div class="pm-bar-val" style="color:var(--danger)">'+p.peak_cpu+'%</div></div>' +
+    '<div class="pm-section">Memory Profile</div>' +
+    '<div class="pm-bar-row"><div class="pm-bar-lbl">Average</div><div class="pm-bar-wrap"><div class="pm-bar" style="width:'+Math.min((p.avg_mem/2000)*100,100)+'%;background:'+memCol+'"></div></div><div class="pm-bar-val" style="color:'+memCol+'">'+p.avg_mem+' MB</div></div>' +
+    '<div class="pm-bar-row"><div class="pm-bar-lbl">Peak</div><div class="pm-bar-wrap"><div class="pm-bar" style="width:'+Math.min((p.peak_mem/2000)*100,100)+'%;background:var(--danger)"></div></div><div class="pm-bar-val" style="color:var(--danger)">'+p.peak_mem+' MB</div></div>' +
+    '<div class="pm-section">Threads &amp; Activity</div>' +
+    '<div class="pm-bar-row"><div class="pm-bar-lbl">Avg Threads</div><div class="pm-bar-wrap"><div class="pm-bar" style="width:'+Math.min((p.avg_threads/100)*100,100)+'%;background:var(--teal)"></div></div><div class="pm-bar-val" style="color:var(--teal)">'+p.avg_threads+'</div></div>' +
+    '<div class="pm-section">Active Hours Window</div>' +
+    '<div style="font-family:var(--mono);font-size:12px;color:var(--accent);padding:8px 0">' +
+      '🕐 Typically active: <strong>'+tMin+' – '+tMax+'</strong>' +
+      '<br><span style="font-size:10px;color:var(--muted)">Seen '+p.seen_count+' times total</span>' +
+    '</div>');
+  document.getElementById('profileModal').classList.add('open');
+}
+function closeProfileModal() { document.getElementById('profileModal').classList.remove('open'); }
+document.getElementById('profileModal').addEventListener('click', function(e){ if(e.target===this) closeProfileModal(); });
+
+/* ── ACTION APP ──────────────────────────────────────────────── */
+function actionApp(app, type) {
+  safeFetch('/'+type+'/'+encodeURIComponent(app), null, function() {
+    var scoreDelta = 0, action = '';
+    if (type==='trust') { scoreDelta=-5;  action='trusted';  THREAT.trusted++; THREAT.score=Math.max(0,THREAT.score+scoreDelta); }
+    if (type==='kill')  { scoreDelta=10;  action='killed';   THREAT.killed++;  THREAT.score+=scoreDelta; removeAppFromCache(app); }
+    if (type==='block') { scoreDelta=20;  action='blocked';  THREAT.blocked++; THREAT.score+=scoreDelta; removeAppFromCache(app); }
+
+    var appKey = app.toLowerCase();
+    if (!THREAT.appCounts[appKey]) THREAT.appCounts[appKey] = {blocked:0,killed:0,trusted:0};
+    THREAT.appCounts[appKey][action] = (THREAT.appCounts[appKey][action]||0) + 1;
+
+    var t = new Date().toLocaleTimeString('en-IN', {hour12:false});
+    THREAT.history.push({time:t, app:app, action:action, count:THREAT.appCounts[appKey][action]});
+
+    /* Show sidebar incident timeline card */
+    var tlCard = document.getElementById('tlCard');
+    var tlList = document.getElementById('tlList');
+    if (tlCard) tlCard.style.display = 'block';
+    if (tlList) {
+      var d = document.createElement('div'); d.className = 'tl-item';
+      var icon = action==='blocked'?'🚫':action==='killed'?'💀':'✅';
+      d.textContent = icon+' ['+t+'] '+app+' → '+action.toUpperCase();
+      tlList.insertBefore(d, tlList.firstChild);
+    }
+
+    updateThreatUI();
+    showActionPopup(app, action, scoreDelta);
+    safeFetch('/log_action', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({app:app, action:action, time:t, score:THREAT.score})
+    });
+    setTimeout(fetchBackendData, 800);
+  });
+}
+
+function removeAppFromCache(appName) {
+  var l = appName.toLowerCase();
+  backendData.running    = (backendData.running||[]).filter(function(a){ return a.toLowerCase()!==l; });
+  backendData.suspicious = (backendData.suspicious||[]).filter(function(o){ return (o.app||'').toLowerCase()!==l; });
+  backendData.high_risk  = (backendData.high_risk||[]).filter(function(o){ return (o.app||'').toLowerCase()!==l; });
+  updateBackendUI(backendData);
+}
+
+/* ── ACTION POPUP ────────────────────────────────────────────── */
+function showActionPopup(app, action, scoreDelta) {
+  var pop  = document.getElementById('actionPopup');
+  var icons = {blocked:'🚫', killed:'💀', trusted:'✅'};
+  var cols  = {blocked:'var(--danger)', killed:'var(--warn)', trusted:'var(--ok)'};
+  setHTML('apTitle', (icons[action]||'')+' <span style="color:'+(cols[action]||'var(--text)')+'">'+action.toUpperCase()+' DETECTED</span>');
+  setEl('apApp', app);
+  setHTML('apScore', 'Threat Score: <span style="color:'+(cols[action]||'')+'">'+( scoreDelta>0?'+':'')+scoreDelta+' → '+Math.min(THREAT.score,100)+'/100</span>');
+  pop.style.borderColor = cols[action] || 'var(--border-hi)';
+  pop.style.display = 'block';
+  clearTimeout(apTimer);
+  apTimer = setTimeout(function(){ pop.style.display='none'; }, 4000);
+}
+
+/* ── TIMELINE MODAL ──────────────────────────────────────────── */
+function openTimeline() {
+  updateThreatUI();
+  var body = document.getElementById('tlModalBody');
+  if (!THREAT.history.length) {
+    body.innerHTML = '<div style="font-family:var(--mono);font-size:11px;color:var(--muted);text-align:center;padding:2rem 0">No actions recorded yet.</div>';
+    document.getElementById('tlModal').classList.add('open'); return;
+  }
+  var html = '';
+  THREAT.history.slice().reverse().forEach(function(entry, idx) {
+    var cls  = (entry.action||'').toLowerCase();
+    var icon = cls==='blocked'?'🚫':cls==='killed'?'💀':'✅';
+    var delay = Math.min(idx*40, 400);
+    html += '<div class="tl-entry '+cls+'" style="animation-delay:'+delay+'ms">' +
+      '<div class="tl-time">'+(entry.time||'')+'</div>' +
+      '<div class="tl-icon">'+icon+'</div>' +
+      '<div class="tl-app">'+(entry.app||'')+'</div>' +
+      (entry.count>1?'<div class="tl-repeat">×'+entry.count+'</div>':'') +
+      '<div class="tl-action-badge">'+(entry.action||'').toUpperCase()+'</div>' +
+    '</div>';
+  });
+  body.innerHTML = html;
+  document.getElementById('tlModal').classList.add('open');
+}
+function closeTimeline() { document.getElementById('tlModal').classList.remove('open'); }
+document.getElementById('tlModal').addEventListener('click', function(e){ if(e.target===this) closeTimeline(); });
+
+/* ── EXPORT ──────────────────────────────────────────────────── */
+function exportCSV() {
+  var csv = 'Time,Message,Priority,Action\n';
+  S.queue.forEach(function(q){ csv += new Date().toLocaleTimeString()+','+q.msg+','+q.pri+','+q.act+'\n'; });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download = 'alerts.csv'; a.click();
+}
+
+function dlReport() {
+  var lv     = lvlOf(S.fatigue);
+  var anomaly = S.ignoreStreak >= 3 ? 'FATIGUE ANOMALY' : 'NORMAL';
+  var txt =
+    'SECURITY FATIGUE DETECTION SYSTEM - REPORT\n\n' +
+    'Total Alerts: '        + S.total   + '\n' +
+    'Ignored: '             + S.ignored + '\n' +
+    'Actions Taken: '       + S.actions + '\n' +
+    'Fatigue Score: '       + S.fatigue.toFixed(1) + '\n' +
+    'Fatigue Level: '       + lv        + '\n' +
+    'Alert Confidence: '    + S.conf    + '%\n' +
+    'Anomaly Status: '      + anomaly   + '\n' +
+    'Behavior Violations: ' + BV_COUNT  + '\n\n' +
+    '--- THREAT HISTORY ---\n' +
+    'Threat Score: '  + Math.min(THREAT.score,100) + '\n' +
+    'Blocked: '       + THREAT.blocked + '\n' +
+    'Killed: '        + THREAT.killed  + '\n' +
+    'Trusted: '       + THREAT.trusted + '\n\n';
+  THREAT.history.forEach(function(e){
+    txt += '['+e.time+'] '+e.app+' → '+e.action.toUpperCase()+(e.count>1?' ('+e.count+'x)':'')+'\n';
+  });
+  txt += '\n--- BEHAVIOR PROFILES ---\n';
+  Object.keys(_cachedProfiles).forEach(function(k){
+    var p = _cachedProfiles[k];
+    txt += k+': CPU avg='+p.avg_cpu+'% peak='+p.peak_cpu+'% | RAM avg='+p.avg_mem+'MB | Threads='+p.avg_threads+' | Seen='+p.seen_count+'x\n';
+  });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([txt],{type:'text/plain'}));
+  a.download = 'security_report.txt'; a.click();
+}
+
+/* ── INIT ────────────────────────────────────────────────────── */
+buildCharts();   /* Charts built ONCE here */
+refreshUI();
+showAlert();
+
+/* Staggered initial fetches — prevents simultaneous network burst */
+setTimeout(fetchSystem,          400);
+setTimeout(loadThreatHistory,    800);
+setTimeout(fetchBackendData,    1200);
+setTimeout(fetchProfiles,       1600);
+setTimeout(fetchBehaviorAlerts, 2000);
+
+/* Poll intervals — all staggered so they never fire together */
+setInterval(fetchSystem,          3000);
+setInterval(fetchBackendData,     5000);
+setInterval(loadThreatHistory,    8000);
+setInterval(fetchProfiles,       15000);
+setInterval(fetchBehaviorAlerts,  6000);
+</script>
+</body>
+</html>
